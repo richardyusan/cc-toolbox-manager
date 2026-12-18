@@ -134,7 +134,10 @@ def android(cmd, timeout=30):
 
 def as_user(cmd, timeout=60):
     """Shell command as the Claude user (login shell: PATH from ~/.profile)."""
-    return run_proc(["runuser", "-l", USER, "-c", f"export NO_COLOR=1 TERM=dumb; {cmd}"], timeout)
+    cmd = f"export NO_COLOR=1 TERM=dumb; {cmd}"
+    if UID == os.getuid():      # runuser's pam_keyinit drops the FBE key (ENOKEY on /data files)
+        return run_proc(["bash", "-lc", cmd], timeout)
+    return run_proc(["runuser", "-l", USER, "-c", cmd], timeout)
 
 
 def log_action(text):
@@ -2012,7 +2015,8 @@ def _act(name, arg, options, d):
         g = next(x for x in d["agent"] if x["a"]["id"] == a["id"])
         if not any(e == "chroot" for _, e in g["bins"]):
             raise ActionError(f"{a['name']} is not installed in the chroot")
-        folder = os.path.realpath(from_home(options.get("folder") or "~/workspace"))
+        folder = os.path.realpath(from_home(options.get("folder") or
+                                            ("~/workspace" if os.path.isdir(f"{HOME}/workspace") else "~")))
         if not os.path.isdir(folder) or not (folder == HOME or folder.startswith(HOME + "/")):
             raise ActionError(f"Invalid folder: {folder}")
         mode = {m[0]: m[2] for m in a.get("mode", [["local", "", ""]])}
