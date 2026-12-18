@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Run in a new Termux terminal by the GUI's View button: attach to the chroot tmux pane $1.
+case "$1" in ''|*[!0-9]*) echo "usage: claude-manager-attach <pane-pid>"; exit 1;; esac
+CONF="$HOME/.config/claude-manager.conf"
+[ -f "$CONF" ] && . "$CONF"
+ROOTFS=${CCM_ROOTFS:-/data/local/chroot/ubuntu}
+exec su -c "for b in ${CCM_BUSYBOX:-/data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox /system/xbin/busybox}; do [ -x \"\$b\" ] && break; done; \
+exec \"\$b\" chroot $ROOTFS /usr/bin/env -i HOME=/root TERM=${TERM:-xterm-256color} LANG=C.UTF-8 PATH=/usr/bin:/bin \
+/usr/bin/python3 /usr/local/lib/claude-manager/ccm_backend.py attach $1"

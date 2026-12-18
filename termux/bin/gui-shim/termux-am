@@ -1,0 +1,7 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# termux-am replacement for Termux:GUI apps: send the broadcast with the system `am` (as root) and
+# FLAG_INCLUDE_STOPPED_PACKAGES (0x20) so it reaches Termux:GUI even if it was never opened.
+# Only forwards "broadcast -n com.termux.gui/..." (what the termuxgui library uses).
+[ "$1" = broadcast ] && [ "$2" = -n ] && [[ "$3" == com.termux.gui/* ]] || exit 1
+args=""; for a in "$@"; do args+=" '${a//\'/}'"; done
+exec su -c "/system/bin/am $args -f 0x20 --user 0 >/dev/null 2>&1"

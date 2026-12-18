@@ -1,0 +1,14 @@
+#!/bin/sh
+# claude-manager — open Claude Manager (Termux:GUI) on the phone screen from the chroot.
+#   claude-manager        open the window
+#   claude-manager log    show the GUI + backend logs
+H=/data/data/com.termux/files/home
+[ "$(id -u)" = 0 ] && SUDO= || SUDO="sudo -n"
+case "$1" in
+  log) $SUDO tail -n 40 "/proc/1/root$H/.cache/claude-manager.log" "/proc/1/root$H/.cache/claude-manager-backend.log"; exit ;;
+  ""|open) ;;
+  *) sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+$SUDO nsenter -t 1 -m -- /system/bin/sh -c "am start-foreground-service --user 0 -n com.termux/.app.TermuxService \
+  -a com.termux.service_execute -d 'file://$H/.shortcuts/tasks/Claude%20Manager.sh' \
+  --ez com.termux.execute.background true >/dev/null 2>&1" && echo "Claude Manager opened on the phone screen"
