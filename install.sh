@@ -58,7 +58,7 @@ $SUDO install -m 755 "$D/chroot/bin/claude-manager" /usr/local/bin/claude-manage
 
 # --- 4. Termux side (copied from the Android mount namespace so owner + SELinux label match Termux)
 say "installing the GUI into Termux"
-TMP=$(mktemp -d /tmp/ccm-install.XXXXXX)
+TMP=$(mktemp -d /var/tmp/ccm-install.XXXXXX)
 python3 -c "import sys; sys.path.insert(0, '$LIB'); import ccm_draw as d; d.widget_icon(256).save('$TMP/icon.png')"
 cp "$D/termux/bin/claude-manager.py" "$D/termux/bin/claude-manager-attach" "$D/termux/bin/gui-shim/termux-am" \
    "$D/termux/shortcuts/tasks/Claude Manager.sh" "$TMP/"
