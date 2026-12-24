@@ -1,13 +1,34 @@
-# cc-toolbox-manager
+<p align="center">
+  <img src="docs/icon.png" width="96" alt="Claude Manager icon">
+</p>
 
-<img src="docs/icon.png" width="80" align="right" alt="">
+<h1 align="center">Claude Manager</h1>
 
-**Claude Manager** is a native Android app (built on **Termux:GUI**) for managing Claude Code and other AI coding
-agents on a rooted phone that runs an Ubuntu chroot. One screen shows your sessions, agents, remote control,
-Claude settings and token usage, logs, and the phone itself, with a button for every common action.
+<p align="center">
+  Manage <b>Claude Code</b> and other AI coding agents from your phone.<br>
+  A native Android app, built on Termux:GUI, for a rooted phone that runs an Ubuntu chroot.
+</p>
 
-It belongs to the **cc-toolbox** family, alongside `cc-toolbox-claude-session`, `cc-toolbox-vnc`, `cc-toolbox-gps`
-and `cc-toolbox-ping`.
+<p align="center">
+  <img alt="Android: rooted" src="https://img.shields.io/badge/Android-rooted-3DDC84?logo=android&logoColor=white">
+  <img alt="GUI: Termux:GUI" src="https://img.shields.io/badge/GUI-Termux%3AGUI-000000">
+  <img alt="root: KernelSU | APatch | Magisk" src="https://img.shields.io/badge/root-KernelSU%20%7C%20APatch%20%7C%20Magisk-555555">
+  <img alt="Python: 3" src="https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#requirements">Requirements</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#testing-and-debugging">Debugging</a> ·
+  <a href="#uninstall">Uninstall</a>
+</p>
+
+One screen shows your sessions, agents, remote control, Claude settings and token usage, logs, and the phone
+itself, with a button for every common action. `cc-toolbox-manager` belongs to the **cc-toolbox** family, alongside
+`cc-toolbox-claude-session`, `cc-toolbox-vnc`, `cc-toolbox-gps` and `cc-toolbox-ping`.
 
 ## Screenshots
 
