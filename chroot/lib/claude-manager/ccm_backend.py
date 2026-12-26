@@ -482,22 +482,31 @@ def claude_sessions(procs):
     return rc, session
 
 
+# What a line of the claude-rc log says about the link to the server; the last line that matches wins.
+RC_LINK = (
+    ("retry", re.compile(r"Reconnecting\b")),
+    ("start", re.compile(r"menjalankan:|starting:|ditolak server|claude keluar|\] berhenti|rejected|exited|stopped|giving up|Shutting down")),
+    ("up", re.compile(r"Connected ·|Reconnected after|Serving /|\bReady\b")),      # "Ready" = older versions of Claude Code
+)
+
+
+def rc_link(text):
+    """Returns "up", "retry" (connection lost, trying again) or "start" (not connected yet)."""
+    for l in reversed(text.splitlines()):
+        if re.search(r"\bSession (failed|disconnected)\b", l):   # one session, not the link itself
+            continue
+        for state, pattern in RC_LINK:
+            if pattern.search(l):
+                return state
+    return "start"
+
+
 def rc_status(procs, rc):
     off = os.path.exists(RC_OFF_FLAG) or os.path.exists(f"{MODULE}/rc_off")
     sup = read_text(f"{RC_STATE}/supervisor.pid").strip()
     running = bool(rc) or (sup.isdigit() and int(sup) in procs)
-    connected = False
-    if running:
-        r = False
-        for l in read_text(RC_LOG, max_bytes=40000).splitlines()[-60:]:
-            if "starting:" in l:
-                r = False
-            if "Ready" in l:
-                r = True
-            if re.search(r"ditolak server|claude keluar|berhenti|rejected|exited|stopped", l):
-                r = False
-        connected = r
-    return {"off": off, "running": running, "connected": connected, "loop": sum(1 for r in rc if r["loop"]),
+    link = rc_link(read_text(RC_LOG, max_bytes=40000)) if running else ""
+    return {"off": off, "running": running, "link": link, "connected": link == "up", "loop": sum(1 for r in rc if r["loop"]),
             "orphan": sum(1 for r in rc if not r["loop"]), "sup": sup if sup.isdigit() else "",
             "module_disabled": os.path.exists(f"{MODULE}/disable"), "module_exists": os.path.isdir(MODULE)}
 
@@ -508,7 +517,7 @@ def rc_text(r):
     if r["connected"]:
         return "Connected", "green"
     if r["running"]:
-        return "Connecting", "amber"
+        return "Reconnecting" if r["link"] == "retry" else "Connecting", "amber"
     return "Off", "red"
 
 
@@ -1258,7 +1267,8 @@ def warning(d):
     if r["off"]:
         out.append(["info", "Remote control OFF" + (" · claude_rc module disabled in KernelSU" if r["module_disabled"] else "")])
     elif r["running"] and not r["connected"]:
-        out.append(["caution", "Remote control not connected to the server yet"])
+        out.append(["caution", "Remote control lost the connection, trying again" if r["link"] == "retry" else
+                    "Remote control not connected to the server yet"])
     b = d["bat"]
     if b["percent"] <= 15 and not b["charging"]:
         out.append(["danger", f"Battery {b['percent']}% and not charging"])
