@@ -2,7 +2,8 @@
 # Install Claude Manager (cc-toolbox-manager).
 # Run inside the Ubuntu chroot, as root or as a user with passwordless sudo:  bash install.sh
 #
-#   chroot : /usr/local/lib/claude-manager (backend + drawing), /usr/local/bin/claude-manager
+#   chroot : /usr/local/lib/claude-manager (backend + drawing), /usr/local/bin/claude-manager,
+#            /etc/claude-manager.conf (settings of this phone; kept on reinstall, rebuilt on another phone)
 #   Termux : ~/bin/claude-manager.py, ~/bin/claude-manager-attach, ~/bin/gui-shim/termux-am,
 #            ~/.config/claude-manager.conf, Termux:Widget shortcut "Claude Manager" + icon
 #
@@ -10,6 +11,7 @@
 #   CCM_ROOTFS   chroot path as seen by Android   (e.g. /data/local/chroot/ubuntu)
 #   CCM_BUSYBOX  busybox that provides `chroot`  (KernelSU / APatch / Magisk)
 set -e
+unset LD_PRELOAD      # a chroot library (fakehost.so) breaks Android's linker after nsenter
 D=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] && SUDO= || SUDO="sudo -n"
 A=/proc/1/root
@@ -55,6 +57,15 @@ say "installing the backend to $LIB"
 $SUDO install -d -m 755 $LIB /var/log/claude-manager /var/cache/claude-manager
 $SUDO install -m 644 "$D/chroot/lib/claude-manager/ccm_backend.py" "$D/chroot/lib/claude-manager/ccm_draw.py" $LIB/
 $SUDO install -m 755 "$D/chroot/bin/claude-manager" /usr/local/bin/claude-manager
+CFG=/etc/claude-manager.conf
+NEW=$($SUDO env CCM_CONFIG=/dev/null python3 $LIB/ccm_backend.py config)
+if [ -f $CFG ] && grep -qx "$(echo "$NEW" | grep '^CCM_DEVICE=')" $CFG; then
+  say "keeping $CFG"
+else
+  [ -f $CFG ] && { warn "$CFG is from another phone, saved as $CFG.old"; $SUDO mv -f $CFG $CFG.old; }
+  echo "$NEW" | $SUDO tee $CFG >/dev/null
+  say "wrote $CFG: $(echo $NEW)"
+fi
 
 # --- 4. Termux side (copied from the Android mount namespace so owner + SELinux label match Termux)
 say "installing the GUI into Termux"

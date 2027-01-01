@@ -9,6 +9,7 @@ Test from a shell (as root):
   ccm_backend.py ui <tab> [png-folder]   JSON summary (+ save PNGs to the folder)
   ccm_backend.py act <name> [arg]        run one action
   ccm_backend.py log <source> [n]        read a log
+  ccm_backend.py config                  settings in use on this phone (format of /etc/claude-manager.conf)
   ccm_backend.py attach <pane-pid>       attach this terminal to the chroot tmux pane (View button)
 """
 import base64
@@ -53,8 +54,59 @@ PAGE = os.sysconf("SC_PAGE_SIZE")
 ANSI = re.compile(r"\x1b\[[0-9;?<>=!]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[@-Z\\-_]|[\x00-\x08\x0b-\x1f\x7f]")
 
 
+# ---------------------------------------------------------------- per-device configuration
+CONFIG = os.environ.get("CCM_CONFIG") or "/etc/claude-manager.conf"
+CONFIG_KEYS = ("CCM_DEVICE", "CCM_USER", "CCM_RC_LOG")
+
+
+def device_code():
+    """Codename of this phone (beryllium, vayu, ...); vendor comes first: a custom ROM can rename the others."""
+    found = {}
+    for f in ("vendor/build.prop", "odm/etc/build.prop", "vendor/odm/etc/build.prop", "product/etc/build.prop",
+              "system/build.prop"):
+        try:
+            with open(f"{ANDROID}/{f}", errors="replace") as fh:
+                for l in fh:
+                    k, sep, v = l.strip().partition("=")
+                    if sep and v:
+                        found.setdefault(k, v)
+        except OSError:
+            pass
+    for k in ("ro.product.vendor.device", "ro.product.odm.device", "ro.product.device", "ro.build.product"):
+        if found.get(k):
+            return found[k].strip().lower()
+    return ""
+
+
+def _config():
+    """KEY=VALUE lines of CONFIG (written by install.sh). A file made for another phone is ignored:
+    a chroot copied from one phone to the other must not carry its settings along."""
+    c = {}
+    try:
+        with open(CONFIG) as f:
+            for l in f:
+                k, sep, v = l.strip().partition("=")
+                if sep and k.strip() in CONFIG_KEYS:
+                    c[k.strip()] = v.strip().strip('"')
+    except OSError:
+        return {}
+    if c.get("CCM_DEVICE") and DEVICE and c["CCM_DEVICE"] != DEVICE:
+        print(f"{CONFIG} is for {c['CCM_DEVICE']}, this is {DEVICE}: ignored", file=sys.stderr)
+        return {}
+    return c
+
+
+DEVICE = device_code()
+CONF = _config()
+
+
 # ---------------------------------------------------------------- basics
 def _user():
+    if CONF.get("CCM_USER"):
+        try:
+            return pwd.getpwnam(CONF["CCM_USER"])
+        except KeyError:
+            print(f"{CONFIG}: user {CONF['CCM_USER']} does not exist, detecting", file=sys.stderr)
     for d in sorted(glob.glob("/home/*/.claude")):
         try:
             return pwd.getpwnam(d.split("/")[2])
@@ -67,7 +119,9 @@ PW = _user()
 USER, HOME, UID = PW.pw_name, PW.pw_dir, PW.pw_uid
 CLAUDE_BIN = f"{HOME}/.local/bin/claude"
 RC_STATE = f"{HOME}/.local/state/claude-rc"
-RC_LOG = f"{RC_STATE}/claude-rc.log"
+RC_LOG = CONF.get("CCM_RC_LOG") or next(
+    (p for p in (f"{RC_STATE}/claude-rc.log", ANDROID + "/data/local/chroot/ksu-claude-rc.log") if os.path.exists(p)),
+    f"{RC_STATE}/claude-rc.log")
 try:
     TERMUX_UID = os.stat(TERMUX).st_uid
 except OSError:
@@ -129,15 +183,20 @@ def run_proc(args, timeout=30, env=None):
 
 def android(cmd, timeout=30):
     """Shell command on the Android side (root, init mount namespace)."""
-    return run_proc(["nsenter", "-t", "1", "-m", "--", "/system/bin/sh", "-c", cmd], timeout)
+    env = {k: v for k, v in os.environ.items() if k != "LD_PRELOAD"}      # a chroot library breaks Android's linker
+    return run_proc(["nsenter", "-t", "1", "-m", "--", "/system/bin/sh", "-c", cmd], timeout, env)
+
+
+def user_args(cmd):
+    """argv for a shell command as the Claude user (login shell: PATH from ~/.profile)."""
+    cmd = f"export NO_COLOR=1 TERM=dumb; {cmd}"
+    if UID == os.getuid():      # runuser's pam_keyinit drops the FBE key (ENOKEY on /data files)
+        return ["bash", "-lc", cmd]
+    return ["runuser", "-l", USER, "-c", cmd]
 
 
 def as_user(cmd, timeout=60):
-    """Shell command as the Claude user (login shell: PATH from ~/.profile)."""
-    cmd = f"export NO_COLOR=1 TERM=dumb; {cmd}"
-    if UID == os.getuid():      # runuser's pam_keyinit drops the FBE key (ENOKEY on /data files)
-        return run_proc(["bash", "-lc", cmd], timeout)
-    return run_proc(["runuser", "-l", USER, "-c", cmd], timeout)
+    return run_proc(user_args(cmd), timeout)
 
 
 def log_action(text):
@@ -1067,11 +1126,7 @@ def android_info():
 
 
 def device_name():
-    try:
-        p = CS.perangkat() if CS else {}
-    except Exception:
-        p = {}
-    return p.get("kode") or socket.gethostname()
+    return DEVICE or socket.gethostname()
 
 
 def vnc_status():
@@ -1161,7 +1216,7 @@ class Job:
 def job_user(title, cmd, timeout=600, end=None):
     t = Job(title)
     t.write_out(f"$ {cmd}")
-    return t.run_cmd(["runuser", "-l", USER, "-c", f"export NO_COLOR=1 TERM=dumb; {cmd}"], timeout, end)
+    return t.run_cmd(user_args(cmd), timeout, end)
 
 
 def job_root(title, args, timeout=300, end=None):
@@ -1405,7 +1460,7 @@ def b_sessions(u, d, options):
             dict(i="stop", l="Close", c="orange", act=f"be:session_close:{x['pid']}", ask=f"Close session “{nm}”?",
                  ask2=f"PID {x['pid']} gets SIGTERM (normal exit). Conversation history is kept."),
             dict(i="kill", l="Kill", c="red", act=f"be:session_kill:{x['pid']}", ask=f"Force-kill “{nm}”?",
-                 ask2=f"PID {x['pid']} gets SIGKILL. Use only if the session is stuck."),
+                 ask2=f"PID {x['pid']} and everything it started get SIGKILL. Use only if the session is stuck."),
         ], h=164))
     other = [(g, p) for g in d["agent"] if g["a"]["id"] != "claude" for p in g["primary"]]
     if other:
@@ -1796,6 +1851,11 @@ def _pid(arg, d, kind="session"):
     return pid, valid[pid]
 
 
+def is_alive(pid):
+    """False once the process is gone or a zombie its parent has not reaped (tmux can leave those)."""
+    return read_text(f"/proc/{pid}/stat").rpartition(")")[2].split()[:1] not in ([], ["Z"], ["X"])
+
+
 def send_signal(pids, sig, wait_for=6):
     for pid in pids:
         try:
@@ -1806,11 +1866,24 @@ def send_signal(pids, sig, wait_for=6):
         return []
     limit = time.time() + wait_for
     while time.time() < limit:
-        alive = [p for p in pids if os.path.exists(f"/proc/{p}")]
+        alive = [p for p in pids if is_alive(p)]
         if not alive:
             return []
         time.sleep(0.2)
-    return [p for p in pids if os.path.exists(f"/proc/{p}")]
+    return [p for p in pids if is_alive(p)]
+
+
+def stop_tree(pids, sig, procs):
+    """Stop pids, then whatever they started that is still running (shells, servers, MCP helpers):
+    a killed session cannot clean those up itself. Returns the pids that are still alive."""
+    started = {c["pid"]: c["start"] for p in pids for c in children(p, procs)
+               if c["pid"] not in pids and c["pid"] != os.getpid()}
+    remaining = send_signal(pids, sig)
+    if remaining:
+        return remaining
+    now = SCANNER.scan()                            # same pid + same start time = not a recycled pid
+    left = [p for p, start in started.items() if p in now and now[p]["start"] == start and is_alive(p)]
+    return send_signal(left, sig, 3) if left else []
 
 
 def write_settings(change):
@@ -1967,7 +2040,8 @@ def close_all_agents(aid, d, sig):
     pids = [p["pid"] for p in g["primary"]]
     if not pids:
         raise ActionError(f"{g['a']['name']} is not running")
-    remaining = send_signal(pids, sig)
+    stop = sig in (signal.SIGTERM, signal.SIGKILL)
+    remaining = stop_tree(pids, sig, d["procs"]) if stop else send_signal(pids, sig)
     return pids, remaining
 
 
@@ -1997,16 +2071,22 @@ def _act(name, arg, options, d):
         sig = signal.SIGTERM if name == "session_close" else signal.SIGKILL
         if s["status"] == "paused":
             os.kill(pid, signal.SIGCONT)
-        remaining = send_signal([pid], sig)
-        return {"ok": not remaining, "message": f"Session “{short(s['name'], 30)}” " +
-                ("closed" if not remaining else "not stopped yet — try Kill")}
+        remaining = stop_tree([pid], sig, d["procs"])
+        if not remaining:
+            result = "closed" if name == "session_close" else "killed"
+        elif pid in remaining:
+            result = "not stopped yet" + (" — try Kill" if name == "session_close" else "")
+        else:
+            result = f"stopped, but {len(remaining)} of its processes still run (PID {', '.join(map(str, remaining))})"
+        return {"ok": not remaining, "message": f"Session “{short(s['name'], 30)}” {result}"}
     if name in ("proc_close", "proc_kill", "proc_pause", "proc_resume"):
         pid, _ = _pid(arg, d, "process")
         sig = {"proc_close": signal.SIGTERM, "proc_kill": signal.SIGKILL, "proc_pause": signal.SIGSTOP,
                "proc_resume": signal.SIGCONT}[name]
         if sig in (signal.SIGTERM, signal.SIGKILL) and d["procs"][pid]["state"] == "T":
             os.kill(pid, signal.SIGCONT)
-        remaining = send_signal([pid], sig)
+        stop = sig in (signal.SIGTERM, signal.SIGKILL)
+        remaining = stop_tree([pid], sig, d["procs"]) if stop else send_signal([pid], sig)
         text = {"proc_close": "closed", "proc_kill": "force-killed", "proc_pause": "paused (SIGSTOP)",
                 "proc_resume": "resumed"}[name]
         return {"ok": not remaining, "message": f"PID {pid} " + (text if not remaining else "not stopped yet")}
@@ -2173,7 +2253,7 @@ def _act(name, arg, options, d):
         pids, remaining = close_all_agents(arg, d, sig)
         text = {"agent_close": "closed", "agent_kill": "force-killed", "agent_pause": "paused",
                 "agent_resume": "resumed"}[name]
-        return {"ok": not remaining, "message": f"{len(pids) - len(remaining)} processes {AGENT_ID[arg]['name']} {text}" +
+        return {"ok": not remaining, "message": f"{sum(1 for p in pids if p not in remaining)} processes {AGENT_ID[arg]['name']} {text}" +
                 (f"; {len(remaining)} still alive" if remaining else "")}
     if name == "agent_detail":
         if arg not in AGENT_ID:
@@ -2352,6 +2432,8 @@ def main():
         print(json.dumps(act({"name": a[1], "arg": a[2] if len(a) > 2 else ""}), ensure_ascii=False, indent=1))
     elif a[0] == "log":
         print(read_log(a[1], int(a[2]) if len(a) > 2 else 50)["text"])
+    elif a[0] == "config":
+        print(f"CCM_DEVICE={DEVICE}\nCCM_USER={USER}\nCCM_RC_LOG={RC_LOG}")
     elif a[0] == "attach" and len(a) == 2 and a[1].isdigit():
         sys.exit(attach(int(a[1])))
     else:

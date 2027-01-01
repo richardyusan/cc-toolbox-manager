@@ -2,6 +2,7 @@
 # claude-manager — open Claude Manager (Termux:GUI) on the phone screen from the chroot.
 #   claude-manager        open the window
 #   claude-manager log    show the GUI + backend logs
+unset LD_PRELOAD      # a chroot library breaks Android's linker after nsenter
 H=/data/data/com.termux/files/home
 [ "$(id -u)" = 0 ] && SUDO= || SUDO="sudo -n"
 case "$1" in

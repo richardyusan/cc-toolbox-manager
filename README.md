@@ -91,6 +91,7 @@ It then installs:
 | `termux/bin/gui-shim/termux-am` | Termux `~/bin/gui-shim/` | Sends Termux:GUI broadcasts through the system `am` (as root), so the GUI always connects. |
 | `termux/shortcuts/tasks/Claude Manager.sh` | Termux `~/.shortcuts/tasks/` | Termux:Widget shortcut. Its icon is rendered at install time to `~/.shortcuts/icons/`. |
 | (generated) | Termux `~/.config/claude-manager.conf` | `CCM_ROOTFS` and `CCM_BUSYBOX` that were detected. |
+| (generated) | `/etc/claude-manager.conf` | `CCM_DEVICE`, `CCM_USER` and `CCM_RC_LOG` of this phone. Edit it to override; a file from another phone is ignored. |
 
 Open the app from the **Claude Manager** shortcut (home screen → Widgets → Termux:Widget → *Termux shortcut* →
 `tasks/Claude Manager.sh`), or run `claude-manager` in the chroot.
@@ -107,7 +108,8 @@ detected while the app runs:
 |---|---|---|---|
 | Root / busybox | KernelSU, `/data/adb/ksu/bin/busybox` | KernelSU, `/data/adb/ksu/bin/busybox` | first busybox that exists |
 | Chroot | `/data/local/chroot/ubuntu` | `/data/local/chroot/ubuntu` | inode match of `/` (`install.sh`) |
-| Claude user | a regular user with sudo | `root` | the first `/home/*/.claude`, otherwise `root` |
+| Claude user | a regular user with sudo | `root` | `CCM_USER`; detected from the first `/home/*/.claude`, otherwise `root` |
+| claude-rc log | per device | `~/.local/state/claude-rc/` | `CCM_RC_LOG`; detected from the first log that exists |
 | Termux uid / label | per device | per device | `stat` of the Termux home folder |
 | Local sessions | tmux in the chroot | tmux in Termux | the tmux server that owns the session's pane |
 | View button | new Termux terminal → `ccm_backend.py attach` | selects the pane in Termux tmux | same |
@@ -165,7 +167,7 @@ Logs: Termux `~/.cache/claude-manager.log` (GUI), `~/.cache/claude-manager-backe
 
 ```bash
 sudo rm -r /usr/local/lib/claude-manager /var/cache/claude-manager /var/log/claude-manager
-sudo rm /usr/local/bin/claude-manager
+sudo rm /usr/local/bin/claude-manager /etc/claude-manager.conf
 # in Termux:
 rm ~/bin/claude-manager.py ~/bin/claude-manager-attach ~/.config/claude-manager.conf \
    "$HOME/.shortcuts/tasks/Claude Manager.sh" "$HOME/.shortcuts/icons/Claude Manager.sh.png"
