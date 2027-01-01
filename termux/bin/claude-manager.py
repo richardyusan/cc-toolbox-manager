@@ -600,7 +600,7 @@ class App:
             return
         if act.startswith("ui:yes:"):
             self.close_sheet()
-            act, ask = act[6:], None
+            act, ask = act.removeprefix("ui:yes:"), None
         if ask:
             self.open_sheet(ask, ask2 or "Continue?", [["Cancel", "ui:close_sheet"],
                                                         ["Yes, continue", "ui:yes:" + act]],
@@ -613,6 +613,9 @@ class App:
             self.backend_action(*remaining.partition(":")[::2])
         elif kind == "ui":
             self.ui_action(remaining)
+        else:                                     # never drop a tap silently
+            log("unknown action", act)
+            self.c.toast(f"Unknown action: {act}", True)
 
     def ui_action(self, s):
         name, _, arg = s.partition(":")
